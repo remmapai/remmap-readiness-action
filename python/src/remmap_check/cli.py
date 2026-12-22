@@ -1,0 +1,187 @@
+"""Command-line interface for remmap-check.
+
+Exit codes: 0 = success / score meets --min-score, 1 = score below --min-score,
+2 = input, network or service error.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import Any, Dict, List, Optional
+
+from . import __version__, client
+from .client import SURFACES, RemmapError
+
+EXIT_OK = 0
+EXIT_BELOW = 1
+EXIT_ERROR = 2
+
+
+def _dump(obj: Any) -> str:
+    return json.dumps(obj, indent=2, sort_keys=True, ensure_ascii=False)
+
+
+def _add_common(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--endpoint", help="RemMap Check base URL (default: https://check.remmap.com, or $REMMAP_CHECK_ENDPOINT)")
+    p.add_argument("--timeout", type=float, default=60.0, help="HTTP timeout in seconds (default: 60)")
+    p.add_argument("--json", action="store_true", help="print deterministic JSON instead of a human summary")
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str):  # exit 2 with a clear message
+        self.print_usage(sys.stderr)
+        print(f"remmap-check: error: {message}", file=sys.stderr)
+        raise SystemExit(EXIT_ERROR)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = _Parser(prog="remmap-check", description="Thin client for RemMap Check: audit, fix and scaffold AI-agent readiness for websites, APIs, MCP servers, A2A agents and repos.")
+    parser.add_argument("--version", action="version", version=f"remmap-check {__version__}")
+    sub = parser.add_subparsers(dest="command", parser_class=_Parser)
+
+    a = sub.add_parser("audit", help="audit a public domain or URL")
+    a.add_argument("target")
+    a.add_argument("--min-score", type=float, default=None, help="exit 1 if the returned score is below this value")
+    _add_common(a)
+
+    f = sub.add_parser("fix", help="get ready-to-write fix files for a target or surface")
+    f.add_argument("target", nargs="?", default=None)
+    f.add_argument("--surface", default="auto", choices=SURFACES)
+    f.add_argument("--name")
+    f.add_argument("--description")
+    f.add_argument("--write", metavar="DIR", help="write returned files under DIR (never outside DIR)")
+    f.add_argument("--dry-run", action="store_true", help="show what would be written without writing")
+    f.add_argument("--no-overwrite", action="store_true", help="keep existing files instead of replacing them")
+    _add_common(f)
+
+    i = sub.add_parser("init", help="scaffold starter agent files (AGENTS.md, SKILL.md, OpenAPI/MCP/A2A cards)")
+    i.add_argument("--surface", default="repo", choices=SURFACES)
+    i.add_argument("--name")
+    i.add_argument("--description")
+    i.add_argument("--write", metavar="DIR", help="write starter files under DIR (default: current directory unless --dry-run)")
+    i.add_argument("--dry-run", action="store_true", help="show what would be written without writing")
+    i.add_argument("--no-overwrite", action="store_true", help="keep existing files instead of replacing them")
+    _add_common(i)
+    return parser
+
+
+def _print_audit(report: Dict[str, Any], min_score: Optional[float]) -> None:
+    target = report.get("domain") or report.get("final_url") or report.get("url") or ""
+    print(f"RemMap Check: {target}")
+    score = report.get("score")
+    grade = report.get("grade")
+    line = f"Score: {score}/{report.get('max_score', 100)}  Grade: {grade}"
+    if min_score is not None:
+        line += f"  (minimum {min_score:g})"
+    print(line)
+    checks = report.get("checks") or []
+    for c in checks:
+        if isinstance(c, dict):
+            status = str(c.get("status", "")).upper()
+            print(f"  [{status:<4}] {c.get('name', c.get('id', ''))}: {c.get('finding', '')}")
+    failing = [c for c in checks if isinstance(c, dict) and c.get("status") != "pass"]
+    if failing:
+        print(f"{len(failing)} check(s) need attention. Get fix files: remmap-check fix {target}")
+
+
+def _print_plan(plan: Dict[str, Any], written: Optional[List[Dict[str, str]]], dest: Optional[str]) -> None:
+    head = f"RemMap Check fix plan: surface={plan.get('surface')} mode={plan.get('mode')}"
+    if plan.get("target"):
+        head += f" target={plan.get('target')}"
+    print(head)
+    if plan.get("score") is not None:
+        print(f"Score: {plan.get('score')}  Grade: {plan.get('grade')}")
+    files = plan.get("files") or []
+    status = {w["path"]: w["status"] for w in (written or [])}
+    print(f"Files ({len(files)}):")
+    for fpath in files:
+        p = fpath.get("path") if isinstance(fpath, dict) else str(fpath)
+        extra = f"  [{status[p]}]" if p in status else ""
+        purpose = fpath.get("purpose", "") if isinstance(fpath, dict) else ""
+        print(f"  - {p}{extra}" + (f"  {purpose}" if purpose else ""))
+    actions = plan.get("actions") or []
+    if actions:
+        print("Actions:")
+        for act in actions:
+            if isinstance(act, dict):
+                print(f"  {act.get('priority', '-')}. {act.get('step', '')}")
+    verify = plan.get("verify") or {}
+    if isinstance(verify, dict) and verify.get("recheck_url"):
+        print(f"Verify: {verify['recheck_url']}")
+    if written is not None and dest:
+        print(f"Destination: {dest}")
+
+
+def _score_of(obj: Dict[str, Any]) -> Optional[float]:
+    s = obj.get("score")
+    if isinstance(s, bool) or not isinstance(s, (int, float)):
+        return None
+    return float(s)
+
+
+def run(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return EXIT_OK if exc.code in (0, None) else EXIT_ERROR
+    if not args.command:
+        parser.print_help()
+        return EXIT_ERROR
+    try:
+        if args.command == "audit":
+            if args.min_score is not None and not (0 <= args.min_score <= 100):
+                raise RemmapError("--min-score must be between 0 and 100")
+            report = client.audit(args.target, endpoint=args.endpoint, timeout=args.timeout)
+            score = _score_of(report)
+            below = args.min_score is not None and (score is None or score < args.min_score)
+            if args.json:
+                out = dict(report)
+                if args.min_score is not None:
+                    out["min_score"] = args.min_score
+                    out["passed"] = not below
+                print(_dump(out))
+            else:
+                _print_audit(report, args.min_score)
+                if below:
+                    print(f"FAIL: score {score} is below minimum {args.min_score:g}")
+            return EXIT_BELOW if below else EXIT_OK
+
+        if args.command == "fix":
+            if not args.target and args.surface == "website":
+                raise RemmapError("fix needs a target for surface website (or use init --surface ...)")
+            plan = client.fix(args.target, surface=args.surface, name=args.name, description=args.description, endpoint=args.endpoint, timeout=args.timeout)
+        else:  # init
+            plan = client.init_surface(args.surface, name=args.name, description=args.description, endpoint=args.endpoint, timeout=args.timeout)
+
+        dest = args.write
+        if args.command == "init" and dest is None and not args.dry_run:
+            dest = "."
+        written = None
+        if dest is not None or args.dry_run:
+            files = [f for f in (plan.get("files") or []) if isinstance(f, dict)]
+            written = client.safe_write_files(files, dest or ".", dry_run=args.dry_run or dest is None, overwrite=not args.no_overwrite)
+        if args.json:
+            out: Dict[str, Any] = {"plan": plan, "dry_run": bool(args.dry_run), "destination": dest, "written": written or []}
+            print(_dump(out))
+        else:
+            _print_plan(plan, written, dest)
+            if written is None:
+                print("No files written (pass --write DIR to write them, or --dry-run to preview).")
+        return EXIT_OK
+    except RemmapError as exc:
+        if getattr(args, "json", False):
+            print(_dump({"error": str(exc), "ok": False}))
+        print(f"remmap-check: error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except KeyboardInterrupt:
+        return EXIT_ERROR
+
+
+def main() -> None:
+    sys.exit(run())
+
+
+if __name__ == "__main__":
+    main()

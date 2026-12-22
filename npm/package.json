@@ -1,0 +1,16 @@
+{
+  "name": "@remmap/check",
+  "version": "0.1.0",
+  "description": "Zero-dependency CLI and SDK for RemMap Check: audit, fix and verify AI-agent readiness for websites, APIs, MCP servers, A2A agents and repos.",
+  "license": "MIT",
+  "author": "RemMap <contact@remmap.com>",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "bin": { "remmap-check": "bin/remmap-check.mjs" },
+  "main": "./src/index.mjs",
+  "exports": { ".": "./src/index.mjs", "./package.json": "./package.json" },
+  "files": ["bin", "src", "README.md", "LICENSE"],
+  "keywords": ["ai-agents", "agent-readiness", "llms-txt", "mcp", "a2a", "openapi", "agents-md", "linter"],
+  "homepage": "https://remmap.com",
+  "scripts": { "test": "node --test ../tests/node/" }
+}

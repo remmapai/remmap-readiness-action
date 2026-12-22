@@ -1,0 +1,72 @@
+name: "RemMap Readiness"
+description: "Audit AI-agent readiness (websites, APIs, MCP servers, A2A cards, repos) with RemMap Check, or preview fix files. Thin client for https://check.remmap.com."
+author: "RemMap"
+branding:
+  icon: "check-circle"
+  color: "blue"
+
+inputs:
+  target:
+    description: "Public domain or URL to check. Optional for command=fix with surface repo/api/mcp/a2a (starter files)."
+    required: false
+    default: ""
+  surface:
+    description: "Surface for command=fix: auto, website, api, mcp, a2a or repo."
+    required: false
+    default: "auto"
+  min-score:
+    description: "Minimum acceptable score (0-100)."
+    required: false
+    default: "0"
+  fail-on-below:
+    description: "Fail the job when the score is below min-score (true/false)."
+    required: false
+    default: "true"
+  command:
+    description: "audit (default) or fix (runs fix --dry-run and reports the target score when available)."
+    required: false
+    default: "audit"
+  endpoint:
+    description: "RemMap Check base URL."
+    required: false
+    default: "https://check.remmap.com"
+
+  threat-fail-on:
+    description: "Optional threat-feed gate: none (default), critical, high, medium or low."
+    required: false
+    default: "none"
+  threat-package:
+    description: "Optional package or keyword the threat-feed gate filters on (for example mcp)."
+    required: false
+    default: ""
+outputs:
+  score:
+    description: "Score returned by RemMap Check (empty if none)."
+    value: ${{ steps.run.outputs.score }}
+  grade:
+    description: "Grade returned by RemMap Check (empty if none)."
+    value: ${{ steps.run.outputs.grade }}
+  passed:
+    description: "true if the score meets min-score."
+    value: ${{ steps.run.outputs.passed }}
+
+runs:
+  using: "composite"
+  steps:
+    - id: run
+      shell: bash
+      env:
+        RC_TARGET: ${{ inputs.target }}
+        RC_SURFACE: ${{ inputs.surface }}
+        RC_MIN_SCORE: ${{ inputs.min-score }}
+        RC_FAIL_ON_BELOW: ${{ inputs.fail-on-below }}
+        RC_COMMAND: ${{ inputs.command }}
+        RC_ENDPOINT: ${{ inputs.endpoint }}
+        RC_ACTION_PATH: ${{ github.action_path }}
+      run: bash "$RC_ACTION_PATH/scripts/action-run.sh"
+    - id: threats
+      shell: bash
+      env:
+        THREAT_FAIL_ON: ${{ inputs.threat-fail-on }}
+        THREAT_PACKAGE: ${{ inputs.threat-package }}
+      run: bash "$RC_ACTION_PATH/threat-gate.sh"

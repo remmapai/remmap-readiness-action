@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "remmap-check"
+version = "0.1.0"
+description = "Zero-dependency CLI and SDK for RemMap Check: audit, fix and verify AI-agent readiness for websites, APIs, MCP servers, A2A agents and repos."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "RemMap", email = "contact@remmap.com" }]
+maintainers = [{ name = "RemMap", email = "contact@remmap.com" }]
+keywords = ["ai-agents", "agent-readiness", "llms-txt", "mcp", "a2a", "openapi", "agents-md", "linter"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://remmap.com"
+"RemMap Check" = "https://check.remmap.com"
+Documentation = "https://check.remmap.com/llms.txt"
+
+[project.scripts]
+remmap-check = "remmap_check.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
