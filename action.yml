@@ -1,5 +1,5 @@
 name: "RemMap Readiness"
-description: "Audit AI-agent readiness (websites, APIs, MCP servers, A2A cards, repos) with RemMap Check, or preview fix files. Thin client for https://check.remmap.com."
+description: "Audit AI-agent readiness, lint MCP/A2A configs offline, and emit SARIF v2.1.0 for GitHub Code Scanning."
 author: "RemMap"
 branding:
   icon: "check-circle"
