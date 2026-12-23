@@ -35,7 +35,7 @@ def check(name, cond, detail=""):
 
 
 code, o = run({}, RC_MIN_SCORE="70")
-check("audit passes min-score", code == 0 and o == {"score": "72", "grade": "C", "passed": "true"}, f"{code} {o}")
+check("audit passes min-score", code == 0 and all(o.get(k) == v for k, v in {"score": "72", "grade": "C", "passed": "true"}.items()), f"{code} {o}")
 code, o = run({}, RC_MIN_SCORE="80")
 check("audit below min-score fails", code == 1 and o.get("passed") == "false", f"{code} {o}")
 code, o = run({}, RC_MIN_SCORE="80", RC_FAIL_ON_BELOW="false")

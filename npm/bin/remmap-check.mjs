@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // remmap-check CLI. Exit codes: 0 = success / score meets --min-score,
 // 1 = score below --min-score, 2 = input, network or service error.
-import { audit, fix, initSurface, safeWriteFiles, RemmapError, SURFACES, VERSION } from "../src/client.mjs";
+import fs from "node:fs";
+import { lintPath, lintToSarif, baselineToSarif, auditToSarif, atOrAbove as atOrAbove, RULES, SEVERITIES } from "../src/lint.mjs";
+import { audit, baselineCheck, fix, initSurface, safeWriteFiles, RemmapError, SURFACES, VERSION } from "../src/client.mjs";
 
 export const EXIT_OK = 0;
 export const EXIT_BELOW = 1;
@@ -11,14 +13,19 @@ const HELP = `remmap-check ${VERSION} - thin client for RemMap Check (https://ch
 
 Usage:
   remmap-check audit <target> [--json] [--min-score N] [--endpoint URL] [--timeout S]
+  remmap-check baseline <url-or-file> [--json] [--query KEYWORD] [--endpoint URL] [--timeout S]
   remmap-check fix [target] [--surface auto|website|api|mcp|a2a|repo] [--write DIR] [--dry-run] [--no-overwrite] [--json]
   remmap-check init [--surface repo|api|mcp|a2a|auto] [--name NAME] [--description DESC] [--write DIR] [--dry-run] [--json]
+  remmap-check lint [path] [--format text|json|sarif] [--output PATH] [--fail-on critical|high|medium|low|none] [--list-rules]
+
+audit, check (alias of audit) and baseline also accept --format sarif [--output PATH] to emit SARIF v2.1.0.
+lint is offline: it reads local files only and never uses the network.
 
 Exit codes: 0 success, 1 score below --min-score, 2 input/network/service error.
 `;
 
-const VALUE_OPTS = new Set(["surface", "write", "min-score", "endpoint", "timeout", "name", "description"]);
-const BOOL_OPTS = new Set(["json", "dry-run", "no-overwrite", "help", "version"]);
+const VALUE_OPTS = new Set(["surface", "write", "min-score", "endpoint", "timeout", "name", "description", "query", "format", "output", "fail-on"]);
+const BOOL_OPTS = new Set(["json", "dry-run", "no-overwrite", "help", "version", "list-rules"]);
 
 class UsageError extends Error {}
 
@@ -91,6 +98,29 @@ function printPlan(plan, written, dest) {
   if (written !== null && dest) console.log(`Destination: ${dest}`);
 }
 
+function outFormat(opts) {
+  if (opts.format !== undefined) {
+    const f = String(opts.format).toLowerCase();
+    if (!["text", "json", "sarif"].includes(f)) throw new UsageError("--format must be text, json or sarif");
+    return f;
+  }
+  return opts.json ? "json" : "text";
+}
+
+function emit(text, output) {
+  const t = text.endsWith("\n") ? text : text + "\n";
+  if (output) fs.writeFileSync(output, t, "utf8");
+  else process.stdout.write(t);
+}
+
+function lintText(report, failOn) {
+  const lines = ["RemMap lint: " + report.target + " (" + report.files_scanned + " file(s) scanned)"];
+  for (const f of report.findings) lines.push("  [" + f.severity.toUpperCase().padEnd(8) + "] " + f.rule_id + " " + f.path + ":" + f.line + ": " + f.message);
+  const c = report.counts;
+  lines.push(report.findings.length + " finding(s): critical=" + c.critical + " high=" + c.high + " medium=" + c.medium + " low=" + c.low + " (fail-on " + failOn + ")");
+  return lines.join("\n");
+}
+
 export async function run(argv) {
   let parsed;
   try { parsed = parseArgs(argv); } catch (e) { console.error(`remmap-check: error: ${e.message}`); return EXIT_ERROR; }
@@ -98,14 +128,62 @@ export async function run(argv) {
   if (opts.version) { console.log(`remmap-check ${VERSION}`); return EXIT_OK; }
   const command = positional[0];
   if (opts.help || !command) { console.log(HELP); return opts.help ? EXIT_OK : EXIT_ERROR; }
-  if (!["audit", "fix", "init"].includes(command)) { console.error(`remmap-check: error: unknown command ${command}`); return EXIT_ERROR; }
+  if (!["audit", "check", "baseline", "fix", "init", "lint"].includes(command)) { console.error(`remmap-check: error: unknown command ${command}`); return EXIT_ERROR; }
   try {
     const timeout = opts.timeout !== undefined ? num(opts.timeout, "--timeout") : 60;
     const endpoint = opts.endpoint;
     if (opts.surface !== undefined && !SURFACES.includes(String(opts.surface).toLowerCase())) {
       throw new UsageError(`argument --surface: invalid choice: ${opts.surface} (choose from ${SURFACES.join(", ")})`);
     }
-    if (command === "audit") {
+
+    if (command === "lint") {
+      const fmt = outFormat(opts);
+      if (opts["list-rules"]) {
+        if (positional.length > 1) throw new UsageError("unexpected extra arguments");
+        const rows = Object.keys(RULES).sort().map((k) => ({ rule_id: k, ...RULES[k] }));
+        if (fmt === "json" || fmt === "sarif") emit(dump(rows), opts.output);
+        else emit(rows.map((r) => r.rule_id + "  " + r.severity.padEnd(8) + "  " + r.name + ": " + r.help).join("\n"), opts.output);
+        return EXIT_OK;
+      }
+      if (positional.length > 2) throw new UsageError("unexpected extra arguments");
+      const failOn = String(opts["fail-on"] ?? "high").toLowerCase();
+      if (![...SEVERITIES, "none"].includes(failOn)) throw new UsageError("--fail-on must be critical, high, medium, low or none");
+      const target = positional[1] ?? ".";
+      let report;
+      try { report = lintPath(target); } catch (e) { throw new RemmapError(e && e.code === "ENOENT" ? "path not found: " + target : String(e && e.message ? e.message : e)); }
+      if (fmt === "sarif") emit(dump(lintToSarif(report)), opts.output);
+      else if (fmt === "json") emit(dump(report), opts.output);
+      else emit(lintText(report, failOn), opts.output);
+      if (opts.output && fmt !== "text") console.error(lintText(report, failOn));
+      return atOrAbove(report.findings, failOn) ? EXIT_BELOW : EXIT_OK;
+    }
+
+    if (command === "baseline") {
+      const target = positional[1];
+      if (!target) throw new UsageError("baseline requires <url-or-file>");
+      if (positional.length > 2) throw new UsageError("unexpected extra arguments");
+      const report = await baselineCheck(target, { query: opts.query, endpoint, timeout });
+      const verdict = String(report.verdict || "fail").toLowerCase();
+      const bfmt = outFormat(opts);
+      if (bfmt === "sarif") {
+        emit(dump(baselineToSarif(report, target)), opts.output);
+      } else if (bfmt === "json") {
+        emit(dump(report), opts.output);
+      } else {
+        console.log("RemMap Baseline: " + (report.target_host || target));
+        console.log("Verdict: " + verdict.toUpperCase());
+        for (const c of (report.checks || [])) {
+          console.log("  [" + String(c.status || "").toUpperCase() + "] " + c.label + ": " + c.summary);
+        }
+        if (report.attestation && report.attestation.signature) {
+          console.log("Attestation (" + report.attestation.alg + "): " + report.attestation.signature.slice(0, 16) + "...");
+          console.log("Badge: " + report.attestation.badge_url);
+        }
+      }
+      return verdict === "fail" ? EXIT_BELOW : EXIT_OK;
+    }
+
+    if (command === "audit" || command === "check") {
       const target = positional[1];
       if (!target) throw new UsageError("audit requires a target");
       if (positional.length > 2) throw new UsageError("unexpected extra arguments");
@@ -114,7 +192,9 @@ export async function run(argv) {
       const report = await audit(target, { endpoint, timeout });
       const score = typeof report.score === "number" ? report.score : null;
       const below = minScore !== null && (score === null || score < minScore);
-      if (opts.json) {
+      if (outFormat(opts) === "sarif") {
+        emit(dump(auditToSarif(report)), opts.output);
+      } else if (opts.json) {
         const out = { ...report };
         if (minScore !== null) { out.min_score = minScore; out.passed = !below; }
         console.log(dump(out));

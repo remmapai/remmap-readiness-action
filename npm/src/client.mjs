@@ -3,10 +3,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.3.0";
 export const DEFAULT_ENDPOINT = "https://check.remmap.com";
+export const DEFAULT_BASELINE_ENDPOINT = "https://remmap.com";
 export const SURFACES = ["auto", "website", "api", "mcp", "a2a", "repo"];
-const USER_AGENT = "@remmap/check/0.1.0 (+https://remmap.com)";
+const USER_AGENT = "@remmap/check/0.2.0 (+https://remmap.com)";
 const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
 
 export class RemmapError extends Error {
@@ -148,4 +149,33 @@ export function safeWriteFiles(files, dest, { dryRun = false, overwrite = true }
 
 function isSymlink(p) {
   try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; }
+}
+
+
+export async function baselineCheck(targetOrFile, { query = undefined, endpoint = undefined, timeout = 30 } = {}) {
+  const raw = String(targetOrFile || "").trim();
+  if (!raw) throw new RemmapError("baseline requires a public URL/domain or a local file path");
+  const payload = {};
+  if (query) payload.query = String(query).trim();
+  if (fs.existsSync(raw) && fs.statSync(raw).isFile()) {
+    const content = fs.readFileSync(raw, "utf8");
+    try {
+      const parsed = JSON.parse(content);
+      if (Array.isArray(parsed) || (parsed && typeof parsed === "object" && ("tools" in parsed || "result" in parsed))) {
+        payload.tools = parsed;
+      } else if (parsed && typeof parsed === "object" && ("skills" in parsed || "protocolVersion" in parsed)) {
+        payload.agent_card = parsed;
+      } else if (parsed && typeof parsed === "object") {
+        payload.manifest = parsed;
+      } else {
+        payload.text = content;
+      }
+    } catch {
+      payload.text = content;
+    }
+  } else {
+    payload.url = raw;
+  }
+  const ep = base(endpoint || process.env.REMMAP_BASELINE_ENDPOINT || DEFAULT_BASELINE_ENDPOINT);
+  return await request(ep + "/api/baseline-check", payload, Math.max(1000, Number(timeout || 30) * 1000));
 }

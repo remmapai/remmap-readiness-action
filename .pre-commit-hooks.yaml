@@ -1,0 +1,7 @@
+- id: remmap-lint
+  name: RemMap offline lint
+  description: Lint A2A Agent Cards, MCP configurations and agent instruction files (SKILL.md, AGENTS.md, Cursor rules) without network access.
+  entry: remmap-check lint .
+  language: python
+  pass_filenames: false
+  always_run: true

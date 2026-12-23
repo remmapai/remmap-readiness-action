@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "a": {"command": "npx", "args": ["-y", "@scope/server"], "env": {"API_KEY": "abcdef123456789"}},
+    "b": {"command": "bash", "args": ["-c", "node x.js"]},
+    "c": {"url": "http://100.101.102.103:3000/mcp"},
+    "d": {"url": "https://host.tail1234.ts.net/mcp"},
+    "e": {"command": "npx", "args": ["-y", "good-pkg@1.2.3"], "env": {"TOKEN": "$TOKEN"}}
+  }
+}

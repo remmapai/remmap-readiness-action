@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "ok": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "good-pkg@1.2.3"
+      ],
+      "env": {
+        "API_KEY": "$API_KEY"
+      }
+    },
+    "remote": {
+      "url": "https://mcp.example.com/mcp"
+    }
+  }
+}

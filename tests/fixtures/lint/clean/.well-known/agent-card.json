@@ -1,0 +1,24 @@
+{
+  "name": "Clean Agent",
+  "url": "https://agent.example.com/a2a",
+  "securitySchemes": {
+    "oauth": {
+      "type": "oauth2",
+      "flows": {}
+    }
+  },
+  "security": [
+    {
+      "oauth": [
+        "read"
+      ]
+    }
+  ],
+  "documentationUrl": "https://agent.example.com/.well-known/oauth-protected-resource",
+  "skills": [
+    {
+      "id": "echo",
+      "description": "Echo a message."
+    }
+  ]
+}

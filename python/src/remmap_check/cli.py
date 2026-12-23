@@ -8,9 +8,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from . import __version__, client
+from . import __version__, client, lint as lintmod
 from .client import SURFACES, RemmapError
 
 EXIT_OK = 0
@@ -44,6 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("target")
     a.add_argument("--min-score", type=float, default=None, help="exit 1 if the returned score is below this value")
     _add_common(a)
+    _add_sarif(a)
 
     f = sub.add_parser("fix", help="get ready-to-write fix files for a target or surface")
     f.add_argument("target", nargs="?", default=None)
@@ -67,7 +69,50 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("target", help="public domain/URL or local JSON/text file path")
     b.add_argument("--query", default=None, help="optional threat-feed keyword or package")
     _add_common(b)
+    _add_sarif(b)
+
+    c = sub.add_parser("check", help="alias for audit")
+    c.add_argument("target")
+    c.add_argument("--min-score", type=float, default=None, help="exit 1 if the returned score is below this value")
+    _add_common(c)
+    _add_sarif(c)
+
+    lt = sub.add_parser("lint", help="offline static lint of A2A Agent Cards, MCP configs and agent instruction files (no network)")
+    lt.add_argument("path", nargs="?", default=".", help="repository directory or single file (default: current directory)")
+    lt.add_argument("--fail-on", default="high", choices=lintmod.SEVERITIES + ["none"], help="exit 1 when a finding is at or above this severity (default: high; 'none' never fails)")
+    lt.add_argument("--format", default=None, choices=["text", "json", "sarif"], help="output format (default: text)")
+    lt.add_argument("--output", metavar="PATH", default=None, help="write the report to PATH instead of stdout")
+    lt.add_argument("--json", action="store_true", help="same as --format json")
+    lt.add_argument("--list-rules", action="store_true", help="list lint rule IDs, severities and guidance")
     return parser
+
+
+def _add_sarif(sp: argparse.ArgumentParser) -> None:
+    sp.add_argument("--format", default=None, choices=["text", "json", "sarif"], help="output format; 'sarif' emits SARIF v2.1.0 for GitHub code scanning")
+    sp.add_argument("--output", metavar="PATH", default=None, help="write the report to PATH instead of stdout")
+
+
+def _emit(text: str, output: Optional[str]) -> None:
+    if output:
+        Path(output).write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
+    else:
+        print(text)
+
+
+def _fmt(args: Any) -> str:
+    f = getattr(args, "format", None)
+    if f:
+        return f
+    return "json" if getattr(args, "json", False) else "text"
+
+
+def _lint_text(report: Dict[str, Any], fail_on: str) -> str:
+    lines = [f"RemMap lint: {report['target']} ({report['files_scanned']} file(s) scanned)"]
+    for f in report["findings"]:
+        lines.append(f"  [{f['severity'].upper():<8}] {f['rule_id']} {f['path']}:{f['line']}: {f['message']}")
+    c = report["counts"]
+    lines.append(f"{len(report['findings'])} finding(s): critical={c['critical']} high={c['high']} medium={c['medium']} low={c['low']} (fail-on {fail_on})")
+    return "\n".join(lines)
 
 
 def _print_audit(report: Dict[str, Any], min_score: Optional[float]) -> None:
@@ -137,8 +182,10 @@ def run(argv: Optional[List[str]] = None) -> int:
         if args.command == "baseline":
             report = client.baseline_check(args.target, query=args.query, endpoint=args.endpoint, timeout=args.timeout)
             verdict = str(report.get("verdict") or "fail").lower()
-            if args.json:
-                print(_dump(report))
+            if _fmt(args) == "sarif":
+                _emit(_dump(lintmod.baseline_to_sarif(report, args.target)), args.output)
+            elif _fmt(args) == "json":
+                _emit(_dump(report), args.output)
             else:
                 print(f"RemMap Baseline: {report.get('target_host') or args.target}")
                 print(f"Verdict: {verdict.upper()}")
@@ -150,14 +197,39 @@ def run(argv: Optional[List[str]] = None) -> int:
                     print(f"Badge: {att.get('badge_url')}")
             return EXIT_BELOW if verdict == "fail" else EXIT_OK
 
-        if args.command == "audit":
+        if args.command == "lint":
+            if args.list_rules:
+                rows = [{"rule_id": k, **v} for k, v in sorted(lintmod.RULES.items())]
+                if _fmt(args) in ("json", "sarif"):
+                    _emit(_dump(rows), args.output)
+                else:
+                    _emit("\n".join(f"{r['rule_id']}  {r['severity']:<8}  {r['name']}: {r['help']}" for r in rows), args.output)
+                return EXIT_OK
+            try:
+                report = lintmod.lint_path(args.path)
+            except (FileNotFoundError, NotADirectoryError, PermissionError) as exc:
+                raise RemmapError(str(exc))
+            fmt = _fmt(args)
+            if fmt == "sarif":
+                _emit(_dump(lintmod.lint_to_sarif(report)), args.output)
+            elif fmt == "json":
+                _emit(_dump(report), args.output)
+            else:
+                _emit(_lint_text(report, args.fail_on), args.output)
+            if args.output and fmt != "text":
+                print(_lint_text(report, args.fail_on), file=sys.stderr)
+            return EXIT_BELOW if lintmod.at_or_above(report["findings"], args.fail_on) else EXIT_OK
+
+        if args.command in ("audit", "check"):
             if args.min_score is not None and not (0 <= args.min_score <= 100):
                 raise RemmapError("--min-score must be between 0 and 100")
             report = client.audit(args.target, endpoint=args.endpoint, timeout=args.timeout)
             score = _score_of(report)
             below = args.min_score is not None and (score is None or score < args.min_score)
-            if args.json:
-                out = dict(report)
+            if _fmt(args) == "sarif":
+                _emit(_dump(lintmod.audit_to_sarif(report)), args.output)
+            elif args.json:
+                out = {**report}
                 if args.min_score is not None:
                     out["min_score"] = args.min_score
                     out["passed"] = not below

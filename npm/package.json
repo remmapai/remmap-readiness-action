@@ -1,6 +1,6 @@
 {
   "name": "@remmap/check",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Zero-dependency CLI and SDK for RemMap Check: audit, fix and verify AI-agent readiness for websites, APIs, MCP servers, A2A agents and repos.",
   "license": "MIT",
   "author": "RemMap <contact@remmap.com>",

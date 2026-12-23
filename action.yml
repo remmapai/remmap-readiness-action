@@ -23,7 +23,7 @@ inputs:
     required: false
     default: "true"
   mode:
-    description: "readiness (default), baseline (calls https://remmap.com/api/baseline-check), or both."
+    description: "readiness (default), baseline (calls https://remmap.com/api/baseline-check), both, lint (offline static lint of the checked-out repository), or all (readiness + baseline + lint)."
     required: false
     default: "readiness"
   baseline-endpoint:
@@ -34,6 +34,22 @@ inputs:
     description: "Optional package or keyword for baseline threat-feed cross-check."
     required: false
     default: ""
+  path:
+    description: "Directory (or single file) for mode=lint or mode=all. Relative to the workspace."
+    required: false
+    default: "."
+  sarif-file:
+    description: "Where to write the SARIF v2.1.0 report (for github/codeql-action/upload-sarif)."
+    required: false
+    default: "remmap.sarif"
+  fail-on:
+    description: "For lint: fail the job when a finding is at or above this severity: critical, high (default), medium, low, or none."
+    required: false
+    default: "high"
+  a2a-canary:
+    description: "Optional (true/false). Send a harmless A2A echo handshake to https://remmap.com/a2a to confirm A2A connectivity from the workflow and record the result in the SARIF report."
+    required: false
+    default: "false"
   command:
     description: "audit (default) or fix (runs fix --dry-run and reports the target score when available)."
     required: false
@@ -70,6 +86,18 @@ outputs:
   baseline-badge-url:
     description: "Embeddable SVG badge URL for the baseline security check."
     value: ${{ steps.run.outputs.baseline-badge-url }}
+  sarif-file:
+    description: "Path of the SARIF v2.1.0 report written by this run."
+    value: ${{ steps.run.outputs.sarif-file }}
+  findings-count:
+    description: "Number of findings recorded in the SARIF report."
+    value: ${{ steps.run.outputs.findings-count }}
+  lint-findings:
+    description: "JSON counts of lint findings by severity (mode=lint or mode=all)."
+    value: ${{ steps.run.outputs.lint-findings }}
+  a2a-canary:
+    description: "A2A canary result: pass, fail, or empty when a2a-canary=false."
+    value: ${{ steps.run.outputs.a2a-canary }}
 
 runs:
   using: "composite"
@@ -87,6 +115,10 @@ runs:
         RC_COMMAND: ${{ inputs.command }}
         RC_ENDPOINT: ${{ inputs.endpoint }}
         RC_ACTION_PATH: ${{ github.action_path }}
+        RC_PATH: ${{ inputs.path }}
+        RC_SARIF_FILE: ${{ inputs.sarif-file }}
+        RC_FAIL_ON: ${{ inputs.fail-on }}
+        RC_A2A_CANARY: ${{ inputs.a2a-canary }}
       run: bash "$RC_ACTION_PATH/scripts/action-run.sh"
     - id: threats
       shell: bash

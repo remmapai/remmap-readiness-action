@@ -1,0 +1,20 @@
+# Packaging metadata used only so pre-commit can install the remmap-lint hook from this repository.
+# The distributable Python package lives in python/.
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "remmap-check"
+version = "0.3.0"
+description = "Zero-dependency CLI and SDK for RemMap Check, including offline lint and SARIF output."
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "RemMap", email = "contact@remmap.com" }]
+dependencies = []
+
+[project.scripts]
+remmap-check = "remmap_check.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["python/src"]

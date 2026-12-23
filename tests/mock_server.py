@@ -57,6 +57,8 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("url") == "low.example":
                 rep["score"] = 40
             return self._send(200, rep)
+        if self.path == "/api/baseline-check":
+            return self._send(200, BASELINE)
         if self.path == "/v1/fix":
             files = EVIL_FILES if Handler.mode == "evil" else PLAN_FILES
             plan = {
@@ -74,6 +76,12 @@ class Handler(BaseHTTPRequestHandler):
                 plan["grade"] = "C"
             return self._send(200, plan)
         return self._send(404, {"error": "not found"})
+
+
+BASELINE = {"tool": "remmap_baseline_check", "version": "1.0.0", "verdict": "warn", "target_kind": "url", "target_host": "example.com",
+            "checks": [{"id": "tool_poisoning_unicode", "label": "Tool Poisoning & Hidden Unicode", "status": "pass", "summary": "ok", "findings": []},
+                       {"id": "transport_ssrf_posture", "label": "Transport & SSRF Posture", "status": "warn", "summary": "HSTS missing",
+                        "findings": [{"check": "hsts", "status": "warn", "finding": "Strict-Transport-Security header is missing.", "fix": "Add HSTS."}]}]}
 
 
 def start():
