@@ -63,6 +63,10 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--dry-run", action="store_true", help="show what would be written without writing")
     i.add_argument("--no-overwrite", action="store_true", help="keep existing files instead of replacing them")
     _add_common(i)
+    b = sub.add_parser("baseline", help="run RemMap Baseline Security Check on a public URL or local file")
+    b.add_argument("target", help="public domain/URL or local JSON/text file path")
+    b.add_argument("--query", default=None, help="optional threat-feed keyword or package")
+    _add_common(b)
     return parser
 
 
@@ -130,6 +134,22 @@ def run(argv: Optional[List[str]] = None) -> int:
         parser.print_help()
         return EXIT_ERROR
     try:
+        if args.command == "baseline":
+            report = client.baseline_check(args.target, query=args.query, endpoint=args.endpoint, timeout=args.timeout)
+            verdict = str(report.get("verdict") or "fail").lower()
+            if args.json:
+                print(_dump(report))
+            else:
+                print(f"RemMap Baseline: {report.get('target_host') or args.target}")
+                print(f"Verdict: {verdict.upper()}")
+                for c in (report.get("checks") or []):
+                    print(f"  [{str(c.get('status') or '').upper()}] {c.get('label')}: {c.get('summary')}")
+                att = report.get("attestation") or {}
+                if att.get("signature"):
+                    print(f"Attestation ({att.get('alg')}): {str(att.get('signature'))[:16]}...")
+                    print(f"Badge: {att.get('badge_url')}")
+            return EXIT_BELOW if verdict == "fail" else EXIT_OK
+
         if args.command == "audit":
             if args.min_score is not None and not (0 <= args.min_score <= 100):
                 raise RemmapError("--min-score must be between 0 and 100")

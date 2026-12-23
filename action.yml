@@ -22,6 +22,18 @@ inputs:
     description: "Fail the job when the score is below min-score (true/false)."
     required: false
     default: "true"
+  mode:
+    description: "readiness (default), baseline (calls https://remmap.com/api/baseline-check), or both."
+    required: false
+    default: "readiness"
+  baseline-endpoint:
+    description: "RemMap Baseline Security Check base URL."
+    required: false
+    default: "https://remmap.com"
+  baseline-query:
+    description: "Optional package or keyword for baseline threat-feed cross-check."
+    required: false
+    default: ""
   command:
     description: "audit (default) or fix (runs fix --dry-run and reports the target score when available)."
     required: false
@@ -47,8 +59,17 @@ outputs:
     description: "Grade returned by RemMap Check (empty if none)."
     value: ${{ steps.run.outputs.grade }}
   passed:
-    description: "true if the score meets min-score."
+    description: "true if the score meets min-score (and baseline check did not fail when enabled)."
     value: ${{ steps.run.outputs.passed }}
+  baseline-verdict:
+    description: "Baseline security verdict (pass, warn, fail, or empty when mode=readiness)."
+    value: ${{ steps.run.outputs.baseline-verdict }}
+  baseline-attestation:
+    description: "Signed HMAC-SHA256 attestation JSON from RemMap Baseline Security Check."
+    value: ${{ steps.run.outputs.baseline-attestation }}
+  baseline-badge-url:
+    description: "Embeddable SVG badge URL for the baseline security check."
+    value: ${{ steps.run.outputs.baseline-badge-url }}
 
 runs:
   using: "composite"
@@ -60,6 +81,9 @@ runs:
         RC_SURFACE: ${{ inputs.surface }}
         RC_MIN_SCORE: ${{ inputs.min-score }}
         RC_FAIL_ON_BELOW: ${{ inputs.fail-on-below }}
+        RC_MODE: ${{ inputs.mode }}
+        RC_BASELINE_ENDPOINT: ${{ inputs.baseline-endpoint }}
+        RC_BASELINE_QUERY: ${{ inputs.baseline-query }}
         RC_COMMAND: ${{ inputs.command }}
         RC_ENDPOINT: ${{ inputs.endpoint }}
         RC_ACTION_PATH: ${{ github.action_path }}

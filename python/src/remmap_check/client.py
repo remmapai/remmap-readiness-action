@@ -12,6 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 
 DEFAULT_ENDPOINT = "https://check.remmap.com"
+DEFAULT_BASELINE_ENDPOINT = "https://remmap.com"
 SURFACES = ("auto", "website", "api", "mcp", "a2a", "repo")
 USER_AGENT = "remmap-check/0.1.0 (+https://remmap.com)"
 MAX_RESPONSE_BYTES = 20 * 1024 * 1024
@@ -214,3 +215,37 @@ def safe_write_files(files: Iterable[Dict[str, Any]], dest: str, dry_run: bool =
             status = "written"
         results.append({"path": rel, "status": status})
     return results
+
+
+def baseline_check(
+    target_or_file: str,
+    *,
+    query: Optional[str] = None,
+    endpoint: Optional[str] = None,
+    timeout: float = 30.0,
+) -> Dict[str, Any]:
+    raw = str(target_or_file or "").strip()
+    if not raw:
+        raise RemmapError("baseline requires a public URL/domain or a local file path")
+    payload: Dict[str, Any] = {}
+    if query:
+        payload["query"] = str(query).strip()
+    p = Path(raw)
+    if p.exists() and p.is_file():
+        content = p.read_text(encoding="utf-8")
+        try:
+            parsed = json.loads(content)
+            if isinstance(parsed, list) or (isinstance(parsed, dict) and ("tools" in parsed or "result" in parsed)):
+                payload["tools"] = parsed
+            elif isinstance(parsed, dict) and ("skills" in parsed or "protocolVersion" in parsed):
+                payload["agent_card"] = parsed
+            elif isinstance(parsed, dict):
+                payload["manifest"] = parsed
+            else:
+                payload["text"] = content
+        except Exception:
+            payload["text"] = content
+    else:
+        payload["url"] = raw
+    ep = _base(endpoint or os.environ.get("REMMAP_BASELINE_ENDPOINT") or DEFAULT_BASELINE_ENDPOINT)
+    return _request(f"{ep}/api/baseline-check", payload, timeout)

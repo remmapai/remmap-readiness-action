@@ -75,3 +75,12 @@ Command-line and SDK packages for the same clients live in [remmap-cli](https://
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Baseline Security Mode
+
+Set mode: baseline (or mode: both) to run RemMap's one-call Baseline Security Check (https://remmap.com/api/baseline-check) and output baseline-verdict, baseline-attestation, and baseline-badge-url:
+
+    - uses: remmapai/remmap-readiness-action@v1
+      with:
+        target: https://example.com
+        mode: baseline
