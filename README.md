@@ -1,5 +1,9 @@
 # RemMap Readiness Action
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![RemMap](https://img.shields.io/badge/RemMap-remmap.com%2Ftools-0b7285.svg)](https://remmap.com/tools)
+
+**More from RemMap:** [Tools](https://remmap.com/tools) · [Threat feed](https://remmap.com/threats) · [Crosswalk drift report](https://remmap.com/reports/crosswalk-drift) · [remmap.com](https://remmap.com)
 GitHub Action that checks how ready a website, API, MCP server, A2A agent card or code repository is for AI agents, using [RemMap Check](https://check.remmap.com). It can also gate a workflow on advisories from the [RemMap AI & MCP Security Threat Feed](https://remmap.com/threats).
 
 The Action bundles zero-dependency Python and Node clients. All scores, grades and fix files come from the RemMap Check service; the clients contain no scoring logic.
